@@ -27,6 +27,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Finds the app even if it was uploaded inside a folder or as a .zip
+      - name: Locate project files
+        run: |
+          if [ ! -f package.json ]; then
+            PKG=$(find . -name package.json -not -path "*/node_modules/*" | head -1)
+            if [ -z "$PKG" ]; then
+              ZIP=$(find . -name "*.zip" | head -1)
+              if [ -n "$ZIP" ]; then
+                echo "Unzipping $ZIP"
+                unzip -oq "$ZIP" -d _app
+                PKG=$(find _app -name package.json -not -path "*/node_modules/*" | head -1)
+              fi
+            fi
+            if [ -z "$PKG" ]; then
+              echo "::error::No package.json found in the repo. Files in repo:"
+              ls -la
+              exit 1
+            fi
+            DIR=$(dirname "$PKG")
+            echo "Project found in: $DIR"
+            shopt -s dotglob
+            cp -r "$DIR"/* .
+          fi
+          ls -la
+
       # No "cache: npm" here: the repo has no package-lock.json,
       # which is exactly what made the first build fail.
       - name: Set up Node.js 22
