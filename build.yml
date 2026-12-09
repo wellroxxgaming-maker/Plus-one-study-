@@ -1,0 +1,84 @@
+name: Build Android APK (ElectroPulse +1)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      backend_url:
+        description: "Hosted AI Studio / Cloud Run URL for AI features (leave empty to use the BACKEND_URL repo variable)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-apk:
+    name: Build Plus One Study App APK
+    runs-on: ubuntu-latest
+
+    env:
+      # AI calls in the APK go to this server. Set it once in
+      # Settings > Secrets and variables > Actions > Variables > BACKEND_URL
+      VITE_API_BASE_URL: ${{ github.event.inputs.backend_url || vars.BACKEND_URL }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # No "cache: npm" here: the repo has no package-lock.json,
+      # which is exactly what made the first build fail.
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install project dependencies
+        run: npm install --no-audit --no-fund || npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: Build production web bundle
+        run: |
+          if [ -z "$VITE_API_BASE_URL" ]; then
+            echo "::warning::BACKEND_URL is not set - the app will open, but AI features will not work."
+          fi
+          npm run build
+
+      - name: Add Android platform
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+
+      - name: Configure Android permissions (Microphone, Camera, Notifications)
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if ! grep -q "android.permission.RECORD_AUDIO" "$MANIFEST"; then
+            sed -i 's#<application#<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <application#' "$MANIFEST"
+          fi
+          grep -n "uses-permission" "$MANIFEST"
+
+      - name: Sync web assets to Android project
+        run: npx cap sync android
+
+      - name: Build Debug APK via Gradle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: electropulse-plus-one-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
