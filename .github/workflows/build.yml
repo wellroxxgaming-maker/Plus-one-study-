@@ -19,12 +19,16 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
+      # AI calls in the APK go to this server. Set it once in
+      # Settings > Secrets and variables > Actions > Variables > BACKEND_URL
       VITE_API_BASE_URL: ${{ github.event.inputs.backend_url || vars.BACKEND_URL }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # No "cache: npm" here: the repo has no package-lock.json,
+      # which is exactly what made the first build fail.
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
@@ -36,7 +40,9 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
-            - name: Check Android SDK
+      # GitHub's Ubuntu runner already has the Android SDK installed,
+      # so no setup-android step is needed (it was failing on the old "tools" package).
+      - name: Check Android SDK
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
           ls "$ANDROID_HOME"
